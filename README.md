@@ -37,6 +37,12 @@ The [tests.yaml](https://github.com/logzio/logzio-k8s-events/blob/master/.github
 ![Architecture](./architecture.svg)
 
 ## Change log
+ - **1.1.0**:
+   - Look up related resources in indexed informer caches instead of listing the cluster on every event.
+   - Report the related resources of deleted objects.
+   - Count `envFrom` and `imagePullSecrets` as references to ConfigMaps and Secrets.
+   - Hold events until all caches are synced, so their related resources are complete.
+   - Cache only the fields of Pods needed to find related workloads.
  - **1.0.0**:
    - **Breaking changes**:
      - `metadata.managedFields` is no longer shipped.
