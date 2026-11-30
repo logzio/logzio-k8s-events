@@ -9,7 +9,7 @@ import (
 // subjectsRelatedWorkloads returns the workloads of every service account subject, each in its own namespace
 func subjectsRelatedWorkloads(subjects []rbacv1.Subject) (relatedWorkloads common.RelatedClusterServices) {
 	for _, subject := range subjects {
-		if subject.Kind == "ServiceAccount" {
+		if subject.Kind == rbacv1.ServiceAccountKind {
 			relatedWorkloads = mergeRelatedWorkloads(relatedWorkloads, referencingWorkloads(serviceAccountIndex, subject.Namespace, subject.Name))
 		}
 	}

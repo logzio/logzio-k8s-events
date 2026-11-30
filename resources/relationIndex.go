@@ -25,6 +25,19 @@ const (
 	subjectServiceAccountIndex = "subject-serviceaccount"
 )
 
+// Kinds of the shipped resources, and of the Pods related workloads are looked up in
+const (
+	podKind                = "Pod"
+	deploymentKind         = "Deployment"
+	daemonSetKind          = "DaemonSet"
+	statefulSetKind        = "StatefulSet"
+	configMapKind          = "ConfigMap"
+	secretKind             = "Secret"
+	serviceAccountKind     = "ServiceAccount"
+	clusterRoleKind        = "ClusterRole"
+	clusterRoleBindingKind = "ClusterRoleBinding"
+)
+
 var (
 	podsGVR                = schema.GroupVersionResource{Version: "v1", Resource: "pods"}
 	deploymentsGVR         = schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "deployments"}
@@ -49,10 +62,10 @@ func newRelationCaches(factory dynamicinformer.DynamicSharedInformerFactory) (re
 		return relationCaches{}, err
 	}
 	indexed := map[schema.GroupVersionResource]cache.Indexers{
-		podsGVR:                workloadIndexers("Pod"),
-		deploymentsGVR:         workloadIndexers("Deployment"),
-		daemonSetsGVR:          workloadIndexers("DaemonSet"),
-		statefulSetsGVR:        workloadIndexers("StatefulSet"),
+		podsGVR:                workloadIndexers(podKind),
+		deploymentsGVR:         workloadIndexers(deploymentKind),
+		daemonSetsGVR:          workloadIndexers(daemonSetKind),
+		statefulSetsGVR:        workloadIndexers(statefulSetKind),
 		clusterRoleBindingsGVR: clusterRoleBindingIndexers(),
 	}
 	indexers := map[schema.GroupVersionResource]cache.Indexer{}
@@ -88,16 +101,16 @@ func fromUnstructured[T any](obj interface{}) (typed T, ok bool) {
 // workloadOf converts a cached or event object of the given kind to a Workload
 func workloadOf(kind string, obj interface{}) (Workload, bool) {
 	switch kind {
-	case "Pod":
+	case podKind:
 		pod, ok := fromUnstructured[corev1.Pod](obj)
 		return Pod(pod), ok
-	case "Deployment":
+	case deploymentKind:
 		deployment, ok := fromUnstructured[appsv1.Deployment](obj)
 		return Deployment(deployment), ok
-	case "DaemonSet":
+	case daemonSetKind:
 		daemonSet, ok := fromUnstructured[appsv1.DaemonSet](obj)
 		return DaemonSet(daemonSet), ok
-	case "StatefulSet":
+	case statefulSetKind:
 		statefulSet, ok := fromUnstructured[appsv1.StatefulSet](obj)
 		return StatefulSet(statefulSet), ok
 	}
@@ -147,7 +160,7 @@ func clusterRoleBindingIndexers() cache.Indexers {
 				return nil, nil
 			}
 			for _, subject := range binding.Subjects {
-				if subject.Kind == "ServiceAccount" {
+				if subject.Kind == rbacv1.ServiceAccountKind {
 					keys = append(keys, subject.Namespace+"/"+subject.Name)
 				}
 			}
@@ -175,7 +188,7 @@ func stripPod(obj interface{}) (interface{}, error) {
 	}
 	podMetadata, _ := pod.Object[common.Metadata].(map[string]interface{})
 	metadata := map[string]interface{}{}
-	for _, field := range []string{"name", "namespace", "uid", "resourceVersion", "ownerReferences"} {
+	for _, field := range []string{"name", "namespace"} {
 		if value, found := podMetadata[field]; found {
 			metadata[field] = value
 		}
@@ -325,17 +338,17 @@ func GetClusterRelatedResources(object map[string]interface{}) (relatedClusterSe
 	event := &unstructured.Unstructured{Object: object}
 	kind, name, namespace := event.GetKind(), event.GetName(), event.GetNamespace()
 	switch kind {
-	case "ConfigMap":
+	case configMapKind:
 		return referencingWorkloads(configMapIndex, namespace, name)
-	case "Secret":
+	case secretKind:
 		return referencingWorkloads(secretIndex, namespace, name)
-	case "ServiceAccount":
+	case serviceAccountKind:
 		return referencingWorkloads(serviceAccountIndex, namespace, name)
-	case "ClusterRoleBinding":
+	case clusterRoleBindingKind:
 		if binding, ok := fromUnstructured[rbacv1.ClusterRoleBinding](event); ok {
 			return subjectsRelatedWorkloads(binding.Subjects)
 		}
-	case "ClusterRole":
+	case clusterRoleKind:
 		if caches.clusterRoleBindings == nil {
 			return relatedClusterServices
 		}
@@ -349,7 +362,7 @@ func GetClusterRelatedResources(object map[string]interface{}) (relatedClusterSe
 				relatedClusterServices = mergeRelatedWorkloads(relatedClusterServices, subjectsRelatedWorkloads(binding.Subjects))
 			}
 		}
-	case "Deployment", "DaemonSet", "StatefulSet":
+	case deploymentKind, daemonSetKind, statefulSetKind:
 		if workload, ok := workloadOf(kind, event); ok {
 			return workloadRelatedResources(workload)
 		}
