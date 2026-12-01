@@ -23,6 +23,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	common.StartHealthServer(resources.CachesSynced)
 	resources.Run(ctx, common.ConfigureClusterDynamicClient())
 
 	log.Printf("Stopping K8S Events Logz.io Integration, sending the remaining logs.")

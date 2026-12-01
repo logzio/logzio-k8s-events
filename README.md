@@ -23,6 +23,7 @@ The integration is configured with environment variables:
 | `SENSITIVE_ENV_NAMES` | Regex of additional env var names whose values are hashed, e.g. `internal_id\|^ssn$`. It extends the built-in pattern (`password`, `secret`, `token`, `api_key`, ...) and never replaces it. | |
 | `MASKING_HASH_KEY` | Key for hashing sensitive values with HMAC-SHA256. Set it to keep hashes comparable across restarts. | Random key per process |
 | `DEBUG` | Print each full event to stdout. By default only a one-line summary is printed. | `false` |
+| `HEALTH_PORT` | Port of the health endpoint `/healthz`. It answers `503` until every informer cache synced and `200` after, so a liveness probe restarts a pod whose caches never sync, e.g. without RBAC to list a resource. | `8080` |
 
 # Tests
 
@@ -43,6 +44,7 @@ The [tests.yaml](https://github.com/logzio/logzio-k8s-events/blob/master/.github
    - Count `envFrom` and `imagePullSecrets` as references to ConfigMaps and Secrets.
    - Hold events until all caches are synced, so their related resources are complete.
    - Cache only the fields of Pods needed to find related workloads.
+   - Add the `/healthz` endpoint on `HEALTH_PORT`, healthy once every informer cache synced.
  - **1.0.0**:
    - **Breaking changes**:
      - `metadata.managedFields` is no longer shipped.

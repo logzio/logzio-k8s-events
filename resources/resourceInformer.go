@@ -12,6 +12,7 @@ import (
 	"log"
 	"main.go/common"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -67,6 +68,12 @@ var shippedResources = []schema.GroupVersionResource{
 	{Group: "rbac.authorization.k8s.io", Version: "v1", Resource: "clusterroles"},
 	clusterRoleBindingsGVR,
 }
+
+// cachesSynced reports whether every informer cache synced, for the health endpoint
+var cachesSynced atomic.Bool
+
+// CachesSynced reports whether every informer cache of the running Run synced
+func CachesSynced() bool { return cachesSynced.Load() }
 
 // inFlightEvents tracks events still being processed, so shutdown waits for them before the final flush
 var inFlightEvents sync.WaitGroup
@@ -168,6 +175,7 @@ func unwrapDeletedObject(obj interface{}) interface{} {
 // the Pods related workloads are looked up in. It blocks until ctx is done and every event in progress was
 // handed to the sender.
 func Run(ctx context.Context, client dynamic.Interface) {
+	cachesSynced.Store(false)
 	factory := dynamicinformer.NewDynamicSharedInformerFactory(client, 0)
 	relations, err := newRelationCaches(factory)
 	if err != nil {
@@ -199,6 +207,7 @@ func Run(ctx context.Context, client dynamic.Interface) {
 	factory.WaitForCacheSync(ctx.Done())
 	if ctx.Err() == nil {
 		close(gate.synced)
+		cachesSynced.Store(true)
 		log.Printf("Informer caches synced.")
 	}
 

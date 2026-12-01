@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	fakeDynamic "k8s.io/client-go/dynamic/fake"
+	k8stesting "k8s.io/client-go/testing"
 	"k8s.io/client-go/tools/cache"
 	"main.go/common"
 	"reflect"
@@ -333,5 +335,50 @@ func TestStripManagedFieldsIsIdempotent(t *testing.T) {
 	}
 	if tombstone := (cache.DeletedFinalStateUnknown{Key: "k"}); !reflect.DeepEqual(func() interface{} { o, _ := stripManagedFields(tombstone); return o }(), tombstone) {
 		t.Error("a non-unstructured object must pass through unchanged")
+	}
+}
+
+// runWithForbiddenList runs the informers with list forbidden on forbidden resources, as without RBAC for them
+func runWithForbiddenList(t *testing.T, forbidden ...string) {
+	t.Helper()
+	listKinds := map[schema.GroupVersionResource]string{podsGVR: "PodList"}
+	for _, shipped := range shippedResources {
+		listKinds[shipped] = strings.TrimSuffix(strings.ToUpper(shipped.Resource[:1])+shipped.Resource[1:], "s") + "List"
+	}
+	client := fakeDynamic.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), listKinds)
+	for _, resource := range forbidden {
+		client.PrependReactor("list", resource, func(action k8stesting.Action) (bool, runtime.Object, error) {
+			return true, nil, apierrors.NewForbidden(action.GetResource().GroupResource(), "", fmt.Errorf("RBAC denied"))
+		})
+	}
+	previous := caches
+	t.Cleanup(func() { caches = previous })
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() {
+		Run(ctx, client)
+		close(stopped)
+	}()
+	t.Cleanup(func() { cancel(); <-stopped })
+}
+
+func TestCachesSyncedOnceEveryCacheSynced(t *testing.T) {
+	runWithForbiddenList(t)
+	deadline := time.After(5 * time.Second)
+	for !CachesSynced() {
+		select {
+		case <-deadline:
+			t.Fatal("the caches never reported synced")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
+// A cache that cannot list its resource never syncs, so the health endpoint keeps failing instead of the pod hanging healthy
+func TestCachesNotSyncedWhileAResourceCannotBeListed(t *testing.T) {
+	runWithForbiddenList(t, "secrets")
+	time.Sleep(time.Second)
+	if CachesSynced() {
+		t.Fatal("reported synced although Secrets cannot be listed")
 	}
 }

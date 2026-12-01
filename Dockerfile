@@ -15,4 +15,5 @@ RUN addgroup -S -g 10001 appgroup && adduser -S -u 10001 -G appgroup appuser
 COPY --from=build /app/main /app/main
 
 USER 10001
+EXPOSE 8080
 CMD ["/app/main"]
